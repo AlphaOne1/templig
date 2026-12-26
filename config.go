@@ -90,15 +90,7 @@ func (c *Config[T]) addSources(sources ...source) error {
 		return errors.Join(ErrNoConfigPaths, ErrNoConfigReaders)
 	}
 
-	newSources := make([]source, len(c.sources)+len(sources))
-
-	copy(newSources, c.sources)
-
-	for i, j := len(c.sources), 0; j < len(sources); i, j = i+1, j+1 {
-		newSources[i] = sources[j]
-	}
-
-	c.sources = newSources
+	c.sources = append(c.sources, sources...)
 
 	return nil
 }

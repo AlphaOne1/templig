@@ -14,6 +14,7 @@ Release 0.11.0
   sources
 - aliases refer to the merged nodes, changes of an anchored node by an overlay
   are visible through all its aliases
+- __breaking:__ removed `ErrAliasNodeExpected`, it is not used anymore
 - added `ErrInvalidMergeKey` for invalid merge key values, mappings merging
   themselves and merge keys not converging due to cyclic references
 - anchor conflicts are detected consistently over multiple overlays, merging
