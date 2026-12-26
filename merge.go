@@ -86,7 +86,7 @@ func MergeYAMLNodes(nodes ...*yaml.Node) (*yaml.Node, error) {
 	var finals map[*yaml.Node]*yaml.Node
 
 	for iteration := 0; ; iteration++ {
-		e := expander{
+		exp := expander{
 			finals:  finals,
 			done:    make(map[*yaml.Node]*yaml.Node),
 			active:  make(map[*yaml.Node]bool),
@@ -94,25 +94,25 @@ func MergeYAMLNodes(nodes ...*yaml.Node) (*yaml.Node, error) {
 			replace: make(map[*yaml.Node]bool),
 		}
 
-		res, m, resErr := mergeExpanded(sources, &e)
+		res, mrg, resErr := mergeExpanded(sources, &exp)
 
 		if resErr != nil {
 			return nil, resErr
 		}
 
-		if len(e.targets) == 0 {
+		if len(exp.targets) == 0 {
 			// without merge keys, there is nothing to iterate on
 			return res, nil
 		}
 
-		newFinals := m.finals(e.targets)
+		newFinals := mrg.finals(exp.targets)
 
 		if finals != nil && equalFinals(finals, newFinals) {
 			return res, nil
 		}
 
 		// acyclic dependencies between merge keys converge after at most one iteration per mapping
-		if iteration > len(e.targets) {
+		if iteration > len(exp.targets) {
 			return nil, fmt.Errorf("%w: merge keys do not converge, e.g. due to cyclic references", ErrInvalidMergeKey)
 		}
 
@@ -121,13 +121,13 @@ func MergeYAMLNodes(nodes ...*yaml.Node) (*yaml.Node, error) {
 }
 
 // mergeExpanded resolves the merge keys of all sources using the given expander and merges them.
-func mergeExpanded(sources []*yaml.Node, e *expander) (*yaml.Node, *merger, error) {
-	m := &merger{replace: e.replace}
+func mergeExpanded(sources []*yaml.Node, exp *expander) (*yaml.Node, *merger, error) {
+	mrg := &merger{replace: exp.replace}
 
 	var res *yaml.Node
 
 	for i, source := range sources {
-		expanded, expandErr := e.expand(source)
+		expanded, expandErr := exp.expand(source)
 
 		if expandErr != nil {
 			return nil, nil, expandErr
@@ -137,19 +137,19 @@ func mergeExpanded(sources []*yaml.Node, e *expander) (*yaml.Node, *merger, erro
 			// the result must not be one of the inputs
 			tmp := *expanded
 			res = &tmp
-			m.record(expanded, res)
+			mrg.record(expanded, res)
 
 			continue
 		}
 
 		var mergeErr error
 
-		if res, mergeErr = m.merge(res, expanded); mergeErr != nil {
+		if res, mergeErr = mrg.merge(res, expanded); mergeErr != nil {
 			return nil, nil, mergeErr
 		}
 	}
 
-	return m.redirectAliases(res), m, nil
+	return mrg.redirectAliases(res), mrg, nil
 }
 
 // merger holds the state of a single merge operation.
@@ -300,30 +300,13 @@ func (m *merger) redirectAliases(root *yaml.Node) *yaml.Node {
 
 		res := node
 
-		if node.Kind == yaml.AliasNode {
-			if node.Alias != nil {
-				if target := visit(m.follow(node.Alias)); target != node.Alias {
-					tmp := *node
-					tmp.Alias = target
-					res = &tmp
-				}
-			}
-		} else {
-			var content []*yaml.Node
-
-			for i, child := range node.Content {
-				if newChild := visit(child); newChild != child {
-					if content == nil {
-						content = slices.Clone(node.Content)
-					}
-
-					content[i] = newChild
-				}
-			}
-
-			if content != nil {
+		switch {
+		case node.Kind != yaml.AliasNode:
+			res, _ = mapContent(node, func(child *yaml.Node) (*yaml.Node, error) { return visit(child), nil })
+		case node.Alias != nil:
+			if target := visit(m.follow(node.Alias)); target != node.Alias {
 				tmp := *node
-				tmp.Content = content
+				tmp.Alias = target
 				res = &tmp
 			}
 		}
@@ -585,7 +568,7 @@ func (e *expander) expand(node *yaml.Node) (*yaml.Node, error) {
 	case node.Kind == yaml.MappingNode && hasMergeKey(node):
 		res, resErr = e.expandMapping(node)
 	default:
-		res, resErr = e.expandContent(node)
+		res, resErr = mapContent(node, e.expand)
 	}
 
 	if resErr != nil {
@@ -629,23 +612,24 @@ func (e *expander) expandAlias(node *yaml.Node) (*yaml.Node, error) {
 	return &ret, nil
 }
 
-// expandContent expands the children of node.
-func (e *expander) expandContent(node *yaml.Node) (*yaml.Node, error) {
+// mapContent applies f to all children of node. If any child changes, a copy of node
+// with the changed children is returned, otherwise node itself.
+func mapContent(node *yaml.Node, f func(*yaml.Node) (*yaml.Node, error)) (*yaml.Node, error) {
 	var content []*yaml.Node
 
-	for i, child := range node.Content {
-		expanded, expandErr := e.expand(child)
+	for idx, child := range node.Content {
+		mapped, mapErr := f(child)
 
-		if expandErr != nil {
-			return nil, expandErr
+		if mapErr != nil {
+			return nil, mapErr
 		}
 
-		if expanded != child {
+		if mapped != child {
 			if content == nil {
 				content = slices.Clone(node.Content)
 			}
 
-			content[i] = expanded
+			content[idx] = mapped
 		}
 	}
 
@@ -668,9 +652,9 @@ func (e *expander) expandMapping(node *yaml.Node) (*yaml.Node, error) {
 
 	var sources []*yaml.Node
 
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if isMergeKey(node.Content[i]) {
-			s, sErr := mergeKeySources(node.Content[i+1])
+	for idx := 0; idx+1 < len(node.Content); idx += 2 {
+		if isMergeKey(node.Content[idx]) {
+			s, sErr := mergeKeySources(node.Content[idx+1])
 
 			if sErr != nil {
 				return nil, sErr
@@ -681,13 +665,13 @@ func (e *expander) expandMapping(node *yaml.Node) (*yaml.Node, error) {
 			continue
 		}
 
-		key, keyErr := e.expand(node.Content[i])
+		key, keyErr := e.expand(node.Content[idx])
 
 		if keyErr != nil {
 			return nil, keyErr
 		}
 
-		value, valueErr := e.expand(node.Content[i+1])
+		value, valueErr := e.expand(node.Content[idx+1])
 
 		if valueErr != nil {
 			return nil, valueErr
@@ -755,33 +739,34 @@ func equalFinals(a, b map[*yaml.Node]*yaml.Node) bool {
 }
 
 // equalNodes reports whether both nodes are structurally equal, following aliases.
-func equalNodes(a, b *yaml.Node, seen map[[2]*yaml.Node]bool) bool {
-	if a == b {
+func equalNodes(nodeA, nodeB *yaml.Node, seen map[[2]*yaml.Node]bool) bool {
+	if nodeA == nodeB {
 		return true
 	}
 
-	if a == nil || b == nil {
+	if nodeA == nil || nodeB == nil {
 		return false
 	}
 
 	// pairs already compared or being compared are considered equal, guarding against cycles
-	if seen[[2]*yaml.Node{a, b}] {
+	if seen[[2]*yaml.Node{nodeA, nodeB}] {
 		return true
 	}
 
-	seen[[2]*yaml.Node{a, b}] = true
+	seen[[2]*yaml.Node{nodeA, nodeB}] = true
 
-	if a.Kind != b.Kind ||
-		a.ShortTag() != b.ShortTag() ||
-		a.Value != b.Value ||
-		a.Anchor != b.Anchor ||
-		len(a.Content) != len(b.Content) ||
-		!equalNodes(a.Alias, b.Alias, seen) {
+	if nodeA.Kind != nodeB.Kind ||
+		nodeA.ShortTag() != nodeB.ShortTag() ||
+		nodeA.Value != nodeB.Value ||
+		nodeA.Anchor != nodeB.Anchor ||
+		len(nodeA.Content) != len(nodeB.Content) ||
+		!equalNodes(nodeA.Alias, nodeB.Alias, seen) {
+
 		return false
 	}
 
-	for i := range a.Content {
-		if !equalNodes(a.Content[i], b.Content[i], seen) {
+	for i := range nodeA.Content {
+		if !equalNodes(nodeA.Content[i], nodeB.Content[i], seen) {
 			return false
 		}
 	}
