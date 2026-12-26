@@ -96,6 +96,39 @@ seem harmless. Too many harmless warnings could possibly overlay really serious
 ones, so all warnings are to be resolved.
 
 
+Code Review
+-----------
+
+Every change to the master branch is made via a pull request and reviewed by a
+maintainer other than its author before it is merged. The review takes place
+in the pull request on GitHub: findings are noted as review comments, the author
+addresses them by additional commits or by replying, and the reviewer finally
+approves the pull request or requests further changes.
+
+The reviewer checks at least the following points:
+
+- Correctness: the change does what it claims and handles errors and edge cases
+  (e.g. empty, `null` or malformed input) properly.
+- Design: the change fits the existing architecture and is as simple as
+  possible; the public API is only changed deliberately, breaking changes are
+  marked as such.
+- Security: untrusted input is handled safely, resource consumption stays
+  bounded, and no secrets or credentials are introduced (see the
+  [Security Assurance Case](SECURITY_ASSURANCE.md)).
+- Tests: new features and bug fixes come with tests covering their code paths;
+  the test coverage does not decrease.
+- Documentation: user visible changes are documented in README.md, the examples
+  and CHANGELOG.md.
+- Dependencies: new dependencies are justified as described in
+  [Dependency Management](#dependency-management).
+- Style and compliance: the code is formatted, the linter and all other CI
+  checks pass without warnings, the files carry SPDX headers, and every commit
+  is signed off (see [DCO](#developer-certificate-of-origin-dco)).
+
+A change is acceptable if all of these points are fulfilled and all review
+comments have been resolved.
+
+
 Merging a PR (maintainers only)
 -------------------------------
 
