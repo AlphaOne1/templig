@@ -73,20 +73,28 @@ func MergeYAMLNodes(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
 		return nil, ErrNodeKindMismatch
 	}
 
+	// only an anchor defined on nodeB itself is taken over, not the one of an alias target,
+	// as that one is already defined elsewhere in the document
+	anchorB := nodeB.Anchor
 	nodeB = resolvedB
+
+	if len(nodeA.Anchor) > 0 && len(anchorB) > 0 && nodeA.Anchor != anchorB {
+		return nil, fmt.Errorf("%w (source %v, merge %v)",
+			ErrUnequalNameAnchors,
+			nodeA.Anchor,
+			anchorB)
+	}
 
 	res, resErr := mergeByKind(nodeA, nodeB)
 
-	if len(nodeA.Anchor) > 0 {
-		if len(nodeB.Anchor) > 0 && nodeA.Anchor != nodeB.Anchor {
-			res = nil
-			resErr = fmt.Errorf("%w (source %v, merge %v)",
-				ErrUnequalNameAnchors,
-				nodeA.Anchor,
-				nodeB.Anchor)
+	// the anchor is set on the result only, the inputs must not be modified,
+	// as they may still be referenced by other (intermediate) results
+	if res != nil {
+		if len(nodeA.Anchor) > 0 {
+			res.Anchor = nodeA.Anchor
+		} else {
+			res.Anchor = anchorB
 		}
-	} else {
-		nodeA.Anchor = nodeB.Anchor
 	}
 
 	return res, resErr
