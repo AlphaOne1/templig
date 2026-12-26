@@ -2,6 +2,16 @@
      SPDX-License-Identifier: MPL-2.0
 -->
 
+Release 0.11.1
+==============
+
+- releases contain an OpenVEX document (`templig-vex.openvex.json`) generated
+  by govulncheck, stating whether known vulnerabilities in dependencies affect
+  *templig*; it is covered by the SLSA provenance of the release
+- documented the scope and duration of support, the handling of secrets, the
+  granting of escalated permissions and the code review requirements
+- dependency updates
+
 Release 0.11.0
 ==============
 
