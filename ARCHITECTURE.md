@@ -14,8 +14,8 @@ The loading of a configuration is explicated in the following picture:
 ```mermaid
 graph TD
     subgraph Input_Layer [Input Layer]
-        ConfigFile[/Templated Config File: .yaml/]
-        ConfigTemplate[/Templated Config YAML/]
+        ConfigFile[/Templated Config Files: .yaml/]
+        ConfigTemplate[/Templated Config YAMLs/]
         EnvVars[/Environment Variables/]
         CmdArgs[/Command Line Arguments/]
         Values[/Custom Values/]
@@ -28,16 +28,20 @@ graph TD
         TemplateLoader[Template Loader]
         FuncMap[Additional Template Functions]
         Renderer[Go Template Engine]
-        Parser[Config Parser]
+        Parser[YAML Parser]
+        Merger[Overlay Merger]
+        Decoder[Config Decoder]
         HasValidator{Has Validator}
         Validator[Config Validator]
 
-        FileLoader     -- "Reader" --> TemplateLoader
-        Renderer       -- "YAML"   --> Parser
-        TemplateLoader             --> Renderer
-        FuncMap                    --> Renderer
-        Parser                     --> HasValidator
-        HasValidator   -- "yes"    --> Validator
+        FileLoader     -- "Reader"      --> TemplateLoader
+        Renderer       -- "YAML"        --> Parser
+        TemplateLoader                  --> Renderer
+        FuncMap                         --> Renderer
+        Parser         -- "Nodes"       --> Merger
+        Merger         -- "Merged Node" --> Decoder
+        Decoder                         --> HasValidator
+        HasValidator   -- "yes"         --> Validator
     end
 
     subgraph Output_Layer [Output Layer]
@@ -59,7 +63,7 @@ graph TD
     CmdArgs        -- "arg/hasArg" --> Renderer
     Values         -- ".Values"    --> Renderer
     RefFiles       -- "read"       --> Renderer
-    ConfigTypes                    --> Parser
+    ConfigTypes                    --> Decoder
    
     %% Core --> Output
     HasValidator   --"no" --> Config
@@ -70,9 +74,18 @@ graph TD
     style SecretHiding stroke-dasharray: 5 5
 ```
 
+A configuration can consist of several sources, files or readers. Each source is
+rendered by the Go template engine and parsed into a YAML node structure on its
+own. The Overlay Merger then combines the node structures in the given order,
+each source overlaying the previous ones. It resolves merge keys (`<<`), lets
+aliases refer to the merged nodes and handles the `!replace` tag; the rules are
+described in the [README](README.md#merging-rules). A single source passes the
+Overlay Merger as well, so that merge keys and the `!replace` tag are treated
+the same way regardless of the number of sources.
+
 *templig* utilizes Go generics to ensure type safety. The Config Types provided
-at the input layer act as a blueprint for the Config Parser. This ensures that
-the rendered output is not only syntactically correct but also semantically
+at the input layer act as a blueprint for the Config Decoder. This ensures that
+the merged output is not only syntactically correct but also semantically
 compliant with the user's expected data structure.
 
 The *templig* Core operates entirely in-memory and does not require network

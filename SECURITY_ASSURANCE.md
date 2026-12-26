@@ -68,6 +68,16 @@ Countering Common Weaknesses (CWE / OWASP)
   obligation of the programmer to use the secured functions. Non-hiding
   functions are intentionally provided for debugging purposes.
 
+* __Uncontrolled Resource Consumption (CWE-400)__:
+
+  Merging overlays does not multiply the input: merged content is shared
+  between nodes instead of being copied deeply, so heavily aliased inputs do not
+  inflate the memory usage. Merge keys (`<<`) are resolved iteratively with a
+  bounded number of iterations; merge keys that do not converge, e.g. due to
+  cyclic references, and mappings merging themselves are reported as errors
+  instead of looping endlessly. When decoding into the target structure, the
+  YAML parser additionally guards against excessive aliasing.
+
 * __Improper Input Validation (CWE-20)__:
 
   Every rendered configuration is parsed and validated against the expected
