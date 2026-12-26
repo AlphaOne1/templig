@@ -99,7 +99,9 @@ jobs:
 
           - name: Run Fuzz Test
             shell: bash
-            run: go test ${{ matrix.packages }} -fuzz="Fuzz" -fuzztime="30s" -fuzzminimizetime="10s" -run "^$"
+            env:
+                PACKAGES: ${{ matrix.packages }}
+            run: go test "$PACKAGES" -fuzz="Fuzz" -fuzztime="30s" -fuzzminimizetime="10s" -run "^$"
 
           - name: Upload fuzz failure seed corpus as run artifact
             if: failure()
@@ -111,27 +113,18 @@ jobs:
                     **/testdata/fuzz/**
                     **/testdata/**
 
-          - run: echo "EVENT NAME IS ${{ github.event_name }}"
-            if: failure()
-            shell: bash
-
-          - name: Save PR head commit SHA
-            if: failure() && github.event_name == 'pull_request'
-            shell: bash
-            run: |
-                SHA="${{ github.event.pull_request.head.sha }}"
-                echo "SHA=$SHA" >> $GITHUB_ENV
-
-          - name: Save latest commit SHA if not PR
-            if: failure() && github.event_name != 'pull_request'
-            shell: bash
-            run: echo "SHA=${{ github.sha }}" >> $GITHUB_ENV
-
           - name: Output message
             if: failure()
             shell: bash
+            env:
+                EVENT_NAME: ${{ github.event_name }}
+                SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+                REPOSITORY: ${{ github.repository }}
+                RUN_ID: ${{ github.run_id }}
             run: |
-                MESSAGE='Fuzz test failed on commit ${{ env.SHA }}. To troubleshoot locally, use the [GitHub CLI](https://cli.github.com) to download the seed corpus with\n```\ngh run download ${{ github.run_id }} -n testdata\n```'
-                DEEPLINK="https://github.com/${{ github.repository }}/commit/${{ env.SHA }}"
-                echo -e "${MESSAGE/${{ env.SHA }}/$DEEPLINK}"
-                echo -e "${MESSAGE/${{ env.SHA }}/[${GITHUB_SHA:0:8}]($DEEPLINK)}" >> $GITHUB_STEP_SUMMARY
+                echo "EVENT NAME IS $EVENT_NAME"
+                MESSAGE='Fuzz test failed on commit COMMIT. To troubleshoot locally, use the [GitHub CLI](https://cli.github.com) to download the seed corpus with\n```\ngh run download RUN_ID -n testdata\n```'
+                MESSAGE="${MESSAGE/RUN_ID/$RUN_ID}"
+                DEEPLINK="https://github.com/${REPOSITORY}/commit/${SHA}"
+                echo -e "${MESSAGE/COMMIT/$DEEPLINK}"
+                echo -e "${MESSAGE/COMMIT/[${SHA:0:8}]($DEEPLINK)}" >> "$GITHUB_STEP_SUMMARY"

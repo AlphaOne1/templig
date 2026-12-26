@@ -71,6 +71,22 @@ Secrets, Repository Settings, Release Keys):
 Currently, no other contributors have administrative access to the
 build infrastructure or cryptographic keys.
 
+### Granting Escalated Permissions
+
+Escalated permissions (e.g. write or maintain access to the repository, access
+to secrets or repository settings) are granted only by the BDFL and only to
+contributors who fulfill all of the following conditions:
+
+* They have a history of significant, merged contributions to the project and
+  are known as core contributors.
+* Their identity has been verified by personal contact with the BDFL, in person
+  or by video conference. Contact solely via chat or e-mail is not sufficient.
+* Their GitHub account has two-factor authentication enabled.
+
+Permissions are granted to the minimal extent required for the intended tasks.
+They are reviewed by the BDFL and revoked when they are no longer needed. Every
+granted permission is recorded in this document.
+
 
 Project Continuity
 ------------------
