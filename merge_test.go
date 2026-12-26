@@ -6,6 +6,8 @@ package templig_test
 import (
 	"bytes"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v4"
@@ -418,4 +420,344 @@ func TestAnchorMismatchOverMultipleMerges(t *testing.T) {
 	if !errors.Is(resErr, templig.ErrUnequalNameAnchors) {
 		t.Errorf("expected ErrUnequalNameAnchors, but got %v", resErr)
 	}
+}
+
+// TestOverlayDecoded checks the decoded result of overlays. Some properties, like the targets of aliases,
+// are only visible after decoding, as the encoded form of an alias is just its name.
+func TestOverlayDecoded(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		sources []string
+		want    string
+		wantErr error
+	}{
+		{
+			name:    "alias follows overlay of its anchor",
+			sources: []string{"a: &ref {x: 1}\nb: *ref", "a: {x: 2}"},
+			want:    "{a: {x: 2}, b: {x: 2}}",
+		},
+		{
+			name:    "alias follows overlays over multiple sources",
+			sources: []string{"a: &ref {x: 1}\nb: *ref", "a: {y: 2}", "a: {x: 3}"},
+			want:    "{a: {x: 3, y: 2}, b: {x: 3, y: 2}}",
+		},
+		{
+			name:    "alias of overlay refers to merged node",
+			sources: []string{"a: {k: 1, m: 1}", "a: &x {k: 2}\nb: *x"},
+			want:    "{a: {k: 2, m: 1}, b: {k: 2, m: 1}}",
+		},
+		{
+			name:    "overlay of alias detaches it",
+			sources: []string{"a: &ref {x: 1}\nb: *ref", "b: {y: 2}"},
+			want:    "{a: {x: 1}, b: {x: 1, y: 2}}",
+		},
+		{
+			name:    "alias follows null replacing its anchor",
+			sources: []string{"a: &ref {x: 1}\nb: *ref", "a: ~"},
+			want:    "{a: null, b: null}",
+		},
+		{
+			name:    "null with other anchor replaces anchored node",
+			sources: []string{"a: &ref {x: 1}\nb: *ref", "a: &other ~\nc: *other"},
+			want:    "{a: null, b: null, c: null}",
+		},
+		{
+			name:    "anchored null replaced by node with other anchor",
+			sources: []string{"a: &n ~\nb: *n", "a: &other {x: 1}\nc: *other"},
+			want:    "{a: {x: 1}, b: {x: 1}, c: {x: 1}}",
+		},
+		{
+			name:    "merge key of base follows overlay",
+			sources: []string{"d: &d {k: 1, m: 1}\ns: {<<: *d}", "d: {k: 2}"},
+			want:    "{d: {k: 2, m: 1}, s: {k: 2, m: 1}}",
+		},
+		{
+			name:    "merge key of overlay takes precedence over base",
+			sources: []string{"k: 1", "o: &o {k: 2}\n<<: *o"},
+			want:    "{k: 2, o: {k: 2}}",
+		},
+		{
+			name:    "explicit key of overlay takes precedence over its merge key",
+			sources: []string{"k: 1", "o: &o {k: 2}\n<<: *o\nk: 3"},
+			want:    "{k: 3, o: {k: 2}}",
+		},
+		{
+			name:    "merge key sequence of overlay, earlier mappings take precedence",
+			sources: []string{"k: 0", "p: &p {k: 1}\nq: &q {k: 2, j: 2}\n<<: [*p, *q]"},
+			want:    "{k: 1, j: 2, p: {k: 1}, q: {k: 2, j: 2}}",
+		},
+		{
+			name:    "nested merge keys of overlay",
+			sources: []string{"k: 0", "p: &p {k: 1}\nq: &q {<<: *p, j: 2}\n<<: *q"},
+			want:    "{k: 1, j: 2, p: {k: 1}, q: {k: 1, j: 2}}",
+		},
+		{
+			name:    "null merge key of overlay",
+			sources: []string{"k: 0", "<<: ~\nj: 1"},
+			want:    "{k: 0, j: 1}",
+		},
+		{
+			name:    "all equal keys are overwritten",
+			sources: []string{"1: a\n0x1: b", "1: c"},
+			want:    "{1: c}",
+		},
+		{
+			name:    "merge key of overlay sees later overlays, base has the mapping",
+			sources: []string{"s: {k: 0}", "d: &d {k: 1}\ns: {<<: *d}", "d: {k: 2}"},
+			want:    "{d: {k: 2}, s: {k: 2}}",
+		},
+		{
+			name:    "merge key of overlay sees later overlays, base lacks the mapping",
+			sources: []string{"x: 0", "d: &d {k: 1}\ns: {<<: *d}", "d: {k: 2}"},
+			want:    "{x: 0, d: {k: 2}, s: {k: 2}}",
+		},
+		{
+			name:    "explicit key of later overlay takes precedence over earlier merge key",
+			sources: []string{"s: {k: 0}", "d: &d {k: 1}\ns: {<<: *d}", "d: {k: 2}\ns: {k: 5}"},
+			want:    "{d: {k: 2}, s: {k: 5}}",
+		},
+		{
+			name:    "merge key of overlay is merged deeply",
+			sources: []string{"s: {k: {a: 1, b: 2}}", "d: &d {k: {a: 3}}\ns: {<<: *d}"},
+			want:    "{d: {k: {a: 3}}, s: {k: {a: 3, b: 2}}}",
+		},
+		{
+			name:    "inline mapping as merge key value",
+			sources: []string{"k: 0", "<<: {k: 1, j: 1}"},
+			want:    "{k: 1, j: 1}",
+		},
+		{
+			name: "merge keys depending on each other across sources",
+			sources: []string{
+				"a: &a {x: 1}\nb: {<<: *a}",
+				"b: &b2 {y: 1}\na: {<<: *b2}",
+			},
+			want: "{a: {x: 1, y: 1}, b: {x: 1, y: 1}}",
+		},
+		{
+			name: "merge keys not converging",
+			sources: []string{
+				"a: &a {l: [1]}\nb: {<<: *a}",
+				"b: &b2 {l: [2]}\na: {<<: *b2}",
+			},
+			wantErr: templig.ErrInvalidMergeKey,
+		},
+		{
+			name:    "merged mapping replaced by a scalar",
+			sources: []string{"d: &d {k: 1}\ns: {<<: *d}", "d: ~", "d: 5"},
+			wantErr: templig.ErrInvalidMergeKey,
+		},
+		{
+			name:    "merged mapping replaced by null",
+			sources: []string{"d: &d {k: 1}\ns: {<<: *d, j: 1}", "d: ~"},
+			want:    "{d: null, s: {j: 1}}",
+		},
+		{
+			name:    "alias to mapping with merge key",
+			sources: []string{"e: &e {k: 1}\nd: &d {<<: *e, j: 2}\nx: *d", "e: {k: 3}"},
+			want:    "{e: {k: 3}, d: {k: 3, j: 2}, x: {k: 3, j: 2}}",
+		},
+		{
+			name:    "invalid merge key in value of mapping with merge key",
+			sources: []string{"k: 0", "<<: {k: 1}\na: {<<: 1}"},
+			wantErr: templig.ErrInvalidMergeKey,
+		},
+		{
+			name:    "invalid merge key in key of mapping with merge key",
+			sources: []string{"k: 0", "<<: {k: 1}\n? {<<: 1}\n: 2"},
+			wantErr: templig.ErrInvalidMergeKey,
+		},
+		{
+			name:    "invalid merge key in merged mapping",
+			sources: []string{"k: 0", "<<: {<<: 1}"},
+			wantErr: templig.ErrInvalidMergeKey,
+		},
+		{
+			name:    "invalid merge key value",
+			sources: []string{"k: 0", "<<: 1"},
+			wantErr: templig.ErrInvalidMergeKey,
+		},
+		{
+			name:    "invalid merge key sequence element",
+			sources: []string{"k: 0", "<<: [1]"},
+			wantErr: templig.ErrInvalidMergeKey,
+		},
+		{
+			name:    "mapping merging itself",
+			sources: []string{"a: {k: 0}", "a: &a {<<: *a}"},
+			wantErr: templig.ErrInvalidMergeKey,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := make([]templig.Option, 0, len(test.sources))
+
+			for _, source := range test.sources {
+				opts = append(opts, templig.WithReader(strings.NewReader(source)))
+			}
+
+			config, configErr := templig.New[any](opts...)
+
+			if test.wantErr != nil {
+				if !errors.Is(configErr, test.wantErr) {
+					t.Errorf("expected error %v, but got %v", test.wantErr, configErr)
+				}
+
+				return
+			}
+
+			if configErr != nil {
+				t.Fatalf("could not read configuration: %v", configErr)
+			}
+
+			var want any
+
+			if err := yaml.Unmarshal([]byte(test.want), &want); err != nil {
+				t.Fatalf("could not unmarshal expected result: %v", err)
+			}
+
+			if !reflect.DeepEqual(*config.Get(), want) {
+				t.Errorf("result mismatch, wanted:\n%v\nbut got:\n%v", want, *config.Get())
+			}
+		})
+	}
+}
+
+func TestMergeSelfReferencingAlias(t *testing.T) {
+	t.Parallel()
+
+	var nodeA yaml.Node
+	var nodeB yaml.Node
+
+	if err := yaml.Unmarshal([]byte("a: &a [1, *a]"), &nodeA); err != nil {
+		t.Fatalf("could not unmarshal a: %v", err)
+	}
+
+	if err := yaml.Unmarshal([]byte("a: [2]"), &nodeB); err != nil {
+		t.Fatalf("could not unmarshal b: %v", err)
+	}
+
+	// must terminate, even though the alias is contained in its own target
+	if _, err := templig.MergeYAMLNodes(&nodeA, &nodeB); err != nil {
+		t.Errorf("could not merge: %v", err)
+	}
+}
+
+func TestMergeKeyAliasWithoutTarget(t *testing.T) {
+	t.Parallel()
+
+	a := yaml.Node{Kind: yaml.MappingNode}
+	b := yaml.Node{
+		Kind: yaml.MappingNode,
+		Content: []*yaml.Node{
+			{Kind: yaml.ScalarNode, Tag: "!!merge", Value: "<<"},
+			{Kind: yaml.AliasNode},
+		},
+	}
+
+	if _, err := templig.MergeYAMLNodes(&a, &b); !errors.Is(err, templig.ErrNodeNil) {
+		t.Errorf("expected ErrNodeNil merging a merge key alias without target, but got %v", err)
+	}
+}
+
+func TestMergeYAMLNodesVariadic(t *testing.T) {
+	t.Parallel()
+
+	parse := func(t *testing.T, docs ...string) []*yaml.Node {
+		t.Helper()
+
+		nodes := make([]*yaml.Node, len(docs))
+
+		for i, doc := range docs {
+			nodes[i] = new(yaml.Node)
+
+			if err := yaml.Unmarshal([]byte(doc), nodes[i]); err != nil {
+				t.Fatalf("could not unmarshal document %v: %v", i, err)
+			}
+		}
+
+		return nodes
+	}
+
+	decode := func(t *testing.T, node *yaml.Node) any {
+		t.Helper()
+
+		var res any
+
+		if err := node.Decode(&res); err != nil {
+			t.Fatalf("could not decode result: %v", err)
+		}
+
+		return res
+	}
+
+	t.Run("no nodes", func(t *testing.T) {
+		t.Parallel()
+
+		if _, err := templig.MergeYAMLNodes(); !errors.Is(err, templig.ErrNodeNil) {
+			t.Errorf("expected ErrNodeNil, but got %v", err)
+		}
+	})
+
+	t.Run("nil among nodes", func(t *testing.T) {
+		t.Parallel()
+
+		nodes := parse(t, "a: 1", "a: 2")
+
+		if _, err := templig.MergeYAMLNodes(nodes[0], nil, nodes[1]); !errors.Is(err, templig.ErrNodeNil) {
+			t.Errorf("expected ErrNodeNil, but got %v", err)
+		}
+	})
+
+	t.Run("only empty nodes", func(t *testing.T) {
+		t.Parallel()
+
+		res, err := templig.MergeYAMLNodes(&yaml.Node{}, &yaml.Node{})
+
+		if err != nil || res == nil || res.Kind != 0 {
+			t.Errorf("expected an empty node, but got %v, %v", res, err)
+		}
+	})
+
+	t.Run("single node resolves merge keys", func(t *testing.T) {
+		t.Parallel()
+
+		nodes := parse(t, "d: &d {k: 1}\ns: {<<: *d, j: 2}")
+		res, err := templig.MergeYAMLNodes(nodes...)
+
+		if err != nil {
+			t.Fatalf("could not merge: %v", err)
+		}
+
+		buf := bytes.Buffer{}
+
+		if err := yaml.NewEncoder(&buf).Encode(res); err != nil {
+			t.Fatalf("could not encode result: %v", err)
+		}
+
+		if strings.Contains(buf.String(), "<<") {
+			t.Errorf("result must not contain merge keys, but got:\n%v", buf.String())
+		}
+
+		want := map[string]any{"d": map[string]any{"k": 1}, "s": map[string]any{"j": 2, "k": 1}}
+
+		if got := decode(t, res); !reflect.DeepEqual(got, want) {
+			t.Errorf("wanted %v, but got %v", want, got)
+		}
+	})
+
+	t.Run("anchor mismatch over three nodes", func(t *testing.T) {
+		t.Parallel()
+
+		nodes := parse(t, "a: {k: 1}", "a: &x {k: 2}", "a: &y {k: 3}")
+
+		if _, err := templig.MergeYAMLNodes(nodes...); !errors.Is(err, templig.ErrUnequalNameAnchors) {
+			t.Errorf("expected ErrUnequalNameAnchors, but got %v", err)
+		}
+	})
 }

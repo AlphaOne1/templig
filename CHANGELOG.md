@@ -2,9 +2,26 @@
      SPDX-License-Identifier: MPL-2.0
 -->
 
-Release Next
-============
+Release 0.11.0
+==============
 
+- __breaking:__ `MergeYAMLNodes` takes an arbitrary number of nodes
+  (`MergeYAMLNodes(nodes ...*yaml.Node)`), each overlaying the previous ones
+- __breaking:__ merge keys (`<<`) are resolved when merging, the result does not
+  contain merge keys anymore; they are resolved with the merged content of the
+  mapping they refer to and take the precedence of the source they are defined
+  in, so merge keys of overlays take precedence over explicit values of earlier
+  sources
+- aliases refer to the merged nodes, changes of an anchored node by an overlay
+  are visible through all its aliases
+- added `ErrInvalidMergeKey` for invalid merge key values, mappings merging
+  themselves and merge keys not converging due to cyclic references
+- anchor conflicts are detected consistently over multiple overlays, merging
+  does not modify its inputs anymore and keeps the anchors in its result
+- aliases in overlays referring to other anchors are no conflict anymore,
+  `null` replaces and is replaced by nodes regardless of their anchors
+- all mapping keys equal to an overlay key are overwritten, e.g. both `1` and
+  `0x1`, instead of only the first one
 - update dependencies
 
 Release 0.10.3

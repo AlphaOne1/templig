@@ -261,6 +261,45 @@ Name: Important ProdName
 As expected, the value of `Name` was replaced by the one provided in overlay configuration.
 The complete example can be found [here](examples/overlay).
 
+#### Merging Rules
+
+Overlays are merged following these rules:
+
+* Mappings are merged recursively, values of later sources replace those of earlier ones. Keys are compared by type
+  and value, e.g., `1` and `0x1` are the same key, `1` and `"1"` are not.
+* Sequences are concatenated.
+* `null` replaces and is replaced by values of any kind. An overlay can thus clear a value by setting it to `null`;
+  the key itself is kept.
+* Empty sources are skipped.
+* Anchors and aliases can only be used within the same source. An alias refers to the merged node: if an overlay
+  changes an anchored node, all aliases of it see the change. Overlaying an alias itself detaches it from its anchor.
+* Merge keys (`<<`) are resolved with the merged content of the mapping they refer to. They take the precedence of
+  the source they are defined in: later sources take precedence over earlier ones and, within one source, explicitly
+  given keys over merged ones.
+
+The following example shows the effect of aliases and merge keys:
+
+```yaml
+# my_config.yaml
+defaults: &defaults
+  timeout: 10
+  retries: 3
+service:
+  <<: *defaults
+  name: svc
+```
+
+```yaml
+# my_prod_overlay.yaml
+defaults:
+  timeout: 30
+```
+
+Here, `service.timeout` is `30`, as the merge key of `service` refers to the merged `defaults`.
+
+The same rules apply to [MergeYAMLNodes](https://pkg.go.dev/github.com/AlphaOne1/templig#MergeYAMLNodes), which merges
+an arbitrary number of `yaml.Node` structures.
+
 
 ### Template Functionality
 #### Overview
