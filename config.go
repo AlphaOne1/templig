@@ -186,6 +186,8 @@ func (c *Config[T]) readSources() error {
 
 	nodes := make([]*yaml.Node, 0, len(c.sources))
 
+	var emptyErr error
+
 	for _, v := range c.sources {
 		node, err := func() (*yaml.Node, error) {
 			r, err := v.Reader()
@@ -199,19 +201,23 @@ func (c *Config[T]) readSources() error {
 			return c.toNode(r)
 		}()
 
+		// an empty source contributes nothing to the merged configuration
+		if errors.Is(err, io.EOF) {
+			emptyErr = err
+
+			continue
+		}
+
 		if err != nil {
 			return err
 		}
 
-		// an empty source contributes nothing to the merged configuration
-		if node != nil {
-			nodes = append(nodes, node)
-		}
+		nodes = append(nodes, node)
 	}
 
 	if len(nodes) == 0 {
 		// all sources were empty
-		return fmt.Errorf("could not parse configuration: %w", io.EOF)
+		return emptyErr
 	}
 
 	// even a single source is processed, to resolve merge keys and check for invalid replace tags
@@ -229,7 +235,7 @@ func (c *Config[T]) readSources() error {
 }
 
 // toNode reads the given io.Reader, runs the contained template functions and returns
-// the resulting node structure. Empty sources result in a nil node.
+// the resulting node structure. Empty sources result in an error wrapping [io.EOF].
 func (c *Config[T]) toNode(r io.Reader) (*yaml.Node, error) {
 	fileContent, err := io.ReadAll(r)
 
@@ -255,10 +261,6 @@ func (c *Config[T]) toNode(r io.Reader) (*yaml.Node, error) {
 	var node yaml.Node
 
 	if decodeErr := yaml.NewDecoder(&b).Decode(&node); decodeErr != nil {
-		if errors.Is(decodeErr, io.EOF) {
-			return nil, nil
-		}
-
 		return nil, fmt.Errorf("could not parse configuration: %w", decodeErr)
 	}
 
