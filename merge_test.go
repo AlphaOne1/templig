@@ -234,6 +234,29 @@ a: *r`,
 			want:    ``,
 			wantErr: true,
 		},
+		{ // 22
+			name:    "scalar anchor of base is kept",
+			a:       `a: &x 1`,
+			b:       `a: 2`,
+			want:    `a: &x 2`,
+			wantErr: false,
+		},
+		{ // 23
+			name:    "anchor of overlay is taken over",
+			a:       `a: {k: 1}`,
+			b:       `a: &x {k: 2}`,
+			want:    `a: &x {k: 2}`,
+			wantErr: false,
+		},
+		{ // 24
+			name: "alias in overlay does not conflict with anchor of base",
+			a:    `a: &x 1`,
+			b: `
+r: &y 2
+a: *y`,
+			want:    "a: &x 2\nr: &y 2",
+			wantErr: false,
+		},
 	}
 
 	for testNum, test := range tests {
@@ -355,5 +378,44 @@ func TestAliasWithoutTarget(t *testing.T) {
 
 	if !errors.Is(resErr, templig.ErrNodeNil) {
 		t.Errorf("expected ErrNodeNil merging an alias without target, but got %v", resErr)
+	}
+}
+
+func TestAnchorMismatchOverMultipleMerges(t *testing.T) {
+	t.Parallel()
+
+	docs := []string{
+		`a: {k: 1}`,
+		`a: &x {k: 2}`,
+		`a: &y {k: 3}`,
+	}
+
+	nodes := make([]yaml.Node, len(docs))
+
+	for i, doc := range docs {
+		if err := yaml.Unmarshal([]byte(doc), &nodes[i]); err != nil {
+			t.Fatalf("could not unmarshal document %v: %v", i, err)
+		}
+	}
+
+	intermediate, intermediateErr := templig.MergeYAMLNodes(&nodes[0], &nodes[1])
+
+	if intermediateErr != nil {
+		t.Fatalf("could not merge first overlay: %v", intermediateErr)
+	}
+
+	// the inputs must not be modified by the merge
+	if anchor := nodes[0].Content[0].Content[1].Anchor; anchor != "" {
+		t.Errorf("base node was modified, got anchor %q", anchor)
+	}
+
+	res, resErr := templig.MergeYAMLNodes(intermediate, &nodes[2])
+
+	if res != nil {
+		t.Errorf("merging unequal anchors must produce nil")
+	}
+
+	if !errors.Is(resErr, templig.ErrUnequalNameAnchors) {
+		t.Errorf("expected ErrUnequalNameAnchors, but got %v", resErr)
 	}
 }
