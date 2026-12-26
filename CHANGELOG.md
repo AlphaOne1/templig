@@ -2,6 +2,13 @@
      SPDX-License-Identifier: MPL-2.0
 -->
 
+Release Next
+============
+
+- the VEX document of releases names *templig*'s contributors as author
+- the SLSA provenance of releases does not list the checksum file itself as
+  subject anymore
+
 Release 0.11.1
 ==============
 
