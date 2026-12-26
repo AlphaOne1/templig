@@ -850,3 +850,20 @@ func TestMergeYAMLNodesVariadic(t *testing.T) {
 		}
 	})
 }
+
+func TestMergeNilChild(t *testing.T) {
+	t.Parallel()
+
+	a := yaml.Node{
+		Kind:    yaml.MappingNode,
+		Content: []*yaml.Node{{Kind: yaml.ScalarNode, Value: "a"}, nil},
+	}
+	b := yaml.Node{
+		Kind:    yaml.MappingNode,
+		Content: []*yaml.Node{{Kind: yaml.ScalarNode, Value: "a"}, {Kind: yaml.ScalarNode, Value: "1"}},
+	}
+
+	if _, err := templig.MergeYAMLNodes(&a, &b); !errors.Is(err, templig.ErrNodeNil) {
+		t.Errorf("expected ErrNodeNil merging a node with a nil child, but got %v", err)
+	}
+}

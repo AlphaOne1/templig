@@ -23,10 +23,6 @@ var (
 	// ErrNodeTypeUnhandled is an error returned when a node has an unhandled or unsupported type during processing.
 	ErrNodeTypeUnhandled = errors.New("node type unhandled")
 
-	// ErrAliasNodeExpected is an error returned when an operation
-	// expects an alias node but encounters a different type.
-	ErrAliasNodeExpected = errors.New("alias node expected")
-
 	// ErrUnexpectedDocumentNodeConfiguration is an error returned
 	// when a document node has an unexpected or invalid configuration.
 	ErrUnexpectedDocumentNodeConfiguration = errors.New("unexpected document node configuration")
@@ -187,18 +183,10 @@ func (m *merger) finals(targets map[*yaml.Node]*yaml.Node) map[*yaml.Node]*yaml.
 }
 
 // follow returns the node finally replacing the given one, as nodes can be replaced
-// repeatedly when merging multiple sources.
+// repeatedly when merging multiple sources. Nodes are always replaced by newly created
+// ones, so the chain of replacements cannot contain cycles.
 func (m *merger) follow(node *yaml.Node) *yaml.Node {
-	seen := make(map[*yaml.Node]bool)
-
-	for !seen[node] {
-		replacement, ok := m.replaced[node]
-
-		if !ok {
-			break
-		}
-
-		seen[node] = true
+	for replacement, ok := m.replaced[node]; ok; replacement, ok = m.replaced[node] {
 		node = replacement
 	}
 
@@ -219,26 +207,8 @@ func (m *merger) record(in, out *yaml.Node) {
 }
 
 // merge recursively merges nodeB into nodeA, see [MergeYAMLNodes].
+// The inputs are expanded trees, which do not contain nil or empty nodes.
 func (m *merger) merge(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
-	if nodeA == nil || nodeB == nil {
-		return nil, ErrNodeNil
-	}
-
-	// an empty node (e.g. from an empty document) does not change the other side
-	if nodeB.Kind == 0 {
-		ret := *nodeA
-		m.record(nodeA, &ret)
-
-		return &ret, nil
-	}
-
-	if nodeA.Kind == 0 {
-		ret := *nodeB
-		m.record(nodeB, &ret)
-
-		return &ret, nil
-	}
-
 	// aliases are resolved before comparing the kinds of both sides
 	resolvedA := resolveAlias(nodeA)
 	resolvedB := resolveAlias(nodeB)
@@ -271,7 +241,17 @@ func (m *merger) merge(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
 	case resolvedA.Kind != resolvedB.Kind:
 		return nil, ErrNodeKindMismatch
 	default:
-		res, resErr = m.mergeByKind(nodeA, resolvedB)
+		base := nodeA
+
+		if nodeA.Kind == yaml.AliasNode {
+			// the content of the alias target is merged into a copy, so the target stays unchanged
+			// and its anchor remains at its original place
+			tmp := *resolvedA
+			tmp.Anchor = ""
+			base = &tmp
+		}
+
+		res, resErr = m.mergeByKind(base, resolvedB)
 	}
 
 	if resErr != nil {
@@ -356,19 +336,20 @@ func (m *merger) redirectAliases(root *yaml.Node) *yaml.Node {
 	return visit(root)
 }
 
-// mergeByKind dispatches the merge of nodeA and nodeB to the function handling the kind of nodeA.
+// mergeByKind dispatches the merge of nodeA and nodeB to the function handling their kind.
+// Both nodes are no aliases and of the same kind.
 func (m *merger) mergeByKind(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
 	switch nodeA.Kind {
 	case yaml.DocumentNode:
 		return m.mergeDocumentNodes(nodeA, nodeB)
 	case yaml.SequenceNode:
-		return mergeSequenceNodes(nodeA, nodeB)
+		return mergeSequenceNodes(nodeA, nodeB), nil
 	case yaml.MappingNode:
 		return m.mergeMappingNodes(nodeA, nodeB)
 	case yaml.ScalarNode:
-		return mergeScalarNodes(nodeA, nodeB)
-	case yaml.AliasNode:
-		return m.mergeAliasNodes(nodeA, nodeB)
+		ret := *nodeB
+
+		return &ret, nil
 	default:
 		return nil, fmt.Errorf("unhandled node type %v: %w", nodeA.Kind, ErrNodeTypeUnhandled)
 	}
@@ -391,7 +372,7 @@ func isNullNode(node *yaml.Node) bool {
 }
 
 // copyResolved returns a copy of the node, resolving it first if it is an alias.
-// Like in mergeAliasNodes, the anchor of a resolved alias target is not copied.
+// The anchor of a resolved alias target is not copied, as it remains at its original place.
 func copyResolved(node *yaml.Node) *yaml.Node {
 	resolved := resolveAlias(node)
 
@@ -407,30 +388,7 @@ func copyResolved(node *yaml.Node) *yaml.Node {
 	return &ret
 }
 
-func (m *merger) mergeAliasNodes(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
-	if nodeA == nil || nodeB == nil {
-		return nil, ErrNodeNil
-	}
-
-	if nodeA.Kind != yaml.AliasNode || nodeA.Alias == nil {
-		return nil, ErrAliasNodeExpected
-	}
-
-	tmp := *nodeA.Alias
-	tmp.Anchor = ""
-
-	return m.merge(&tmp, nodeB)
-}
-
 func (m *merger) mergeDocumentNodes(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
-	if nodeA == nil || nodeB == nil {
-		return nil, ErrNodeNil
-	}
-
-	if nodeA.Kind != yaml.DocumentNode || nodeB.Kind != yaml.DocumentNode {
-		return nil, ErrNodeKindMismatch
-	}
-
 	// this is the top level, the YAML library does not support multiple documents in one file
 	if len(nodeA.Content) == 1 && len(nodeB.Content) == 1 {
 		ret := *nodeA
@@ -450,35 +408,11 @@ func (m *merger) mergeDocumentNodes(nodeA, nodeB *yaml.Node) (*yaml.Node, error)
 	return nil, ErrUnexpectedDocumentNodeConfiguration
 }
 
-func mergeScalarNodes(a, b *yaml.Node) (*yaml.Node, error) {
-	if a == nil || b == nil {
-		return nil, ErrNodeNil
-	}
-
-	if a.Kind != yaml.ScalarNode || b.Kind != yaml.ScalarNode {
-		return nil, ErrNodeKindMismatch
-	}
-
-	ret := *b
-
-	return &ret, nil
-}
-
-func mergeSequenceNodes(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
-	if nodeA == nil || nodeB == nil {
-		return nil, ErrNodeNil
-	}
-
-	if nodeA.Kind != yaml.SequenceNode || nodeB.Kind != yaml.SequenceNode {
-		return nil, ErrNodeKindMismatch
-	}
-
+func mergeSequenceNodes(nodeA, nodeB *yaml.Node) *yaml.Node {
 	ret := *nodeA
-	ret.Content = make([]*yaml.Node, 0, len(nodeA.Content)+len(nodeB.Content))
-	ret.Content = append(ret.Content, nodeA.Content...)
-	ret.Content = append(ret.Content, nodeB.Content...)
+	ret.Content = slices.Concat(nodeA.Content, nodeB.Content)
 
-	return &ret, nil
+	return &ret
 }
 
 // rawScalarKey is the fallback representation of a scalar key that cannot be decoded
@@ -620,6 +554,10 @@ type expander struct {
 // expand returns the node with all merge keys of it and its descendants resolved
 // and replace tags removed.
 func (e *expander) expand(node *yaml.Node) (*yaml.Node, error) {
+	if node == nil {
+		return nil, ErrNodeNil
+	}
+
 	if res, ok := e.done[node]; ok {
 		return res, nil
 	}
@@ -852,26 +790,12 @@ func equalNodes(a, b *yaml.Node, seen map[[2]*yaml.Node]bool) bool {
 }
 
 func (m *merger) mergeMappingNodes(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
-	if nodeA == nil || nodeB == nil {
-		return nil, ErrNodeNil
-	}
-
-	if nodeA.Kind != yaml.MappingNode || nodeB.Kind != yaml.MappingNode {
-		return nil, ErrNodeKindMismatch
-	}
-
-	var keyNode *yaml.Node
-	var valueNode *yaml.Node
-
 	ret := *nodeA
 	ret.Content = make([]*yaml.Node, 0, len(nodeA.Content)+len(nodeB.Content))
 	ret.Content = append(ret.Content, nodeA.Content...)
 
 	for i := 0; i+1 < len(nodeB.Content); i += 2 {
-		keyNode = nodeB.Content[i]
-		valueNode = nodeB.Content[i+1]
-
-		if mergeErr := m.mergeAddValue(&ret, keyNode, valueNode); mergeErr != nil {
+		if mergeErr := m.mergeAddValue(&ret, nodeB.Content[i], nodeB.Content[i+1]); mergeErr != nil {
 			return nil, mergeErr
 		}
 	}

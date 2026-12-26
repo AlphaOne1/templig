@@ -64,11 +64,7 @@ func HideSecrets(node *yaml.Node, hideStructure bool, secretRE *regexp.Regexp) {
 			newWork = hideSecrets(currentWork.node, secretRE)
 		}
 
-		if len(newWork) > 0 {
-			workQueue = append(workQueue[1:], newWork...)
-		} else {
-			workQueue = workQueue[1:]
-		}
+		workQueue = append(workQueue[1:], newWork...)
 	}
 }
 
@@ -91,17 +87,10 @@ func hideSecrets(node *yaml.Node, secretRE *regexp.Regexp) []secretWorkItem {
 		// The content is a sequence of key-value pairs, thus the content length is even.
 		// Subtracting 1 in the check accounts for potential uneven (invalid) content length.
 		for i := 0; i+1 < len(node.Content); i += 2 {
-			if secretRE.MatchString(node.Content[i].Value) {
-				result = append(result, secretWorkItem{
-					node:   node.Content[i+1],
-					secret: true,
-				})
-			} else {
-				result = append(result, secretWorkItem{
-					node:   node.Content[i+1],
-					secret: false,
-				})
-			}
+			result = append(result, secretWorkItem{
+				node:   node.Content[i+1],
+				secret: secretRE.MatchString(node.Content[i].Value),
+			})
 		}
 	} else {
 		result = make([]secretWorkItem, 0, len(node.Content))

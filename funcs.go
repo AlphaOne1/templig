@@ -81,11 +81,9 @@ func argumentValue(name string) (any, error) {
 	index := slices.IndexFunc(os.Args, argumentIndexMatch(name))
 
 	// handle arguments that give the value using assignment
-	if index >= 0 && strings.Contains(os.Args[index], "=") {
-		argument := strings.SplitN(os.Args[index], "=", 2)
-
-		if len(argument) == 2 {
-			return argument[1], nil
+	if index >= 0 {
+		if _, value, found := strings.Cut(os.Args[index], "="); found {
+			return value, nil
 		}
 	}
 
@@ -103,11 +101,5 @@ func argumentValue(name string) (any, error) {
 }
 
 func argumentPresent(name string) (any, error) {
-	index := slices.IndexFunc(os.Args, argumentIndexMatch(name))
-
-	if index >= 0 {
-		return true, nil
-	}
-
-	return false, nil
+	return slices.ContainsFunc(os.Args, argumentIndexMatch(name)), nil
 }
