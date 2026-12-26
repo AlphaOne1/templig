@@ -131,11 +131,11 @@ jobs:
 
           - name: Generate JSON Payload
             id: json_gen
-            run: |
+            env:
                 # Read values from the previous analysis step
-                GRADE="${{ steps.analysis.outputs.grade }}"
-                COLOR="${{ steps.analysis.outputs.color }}"
-                
+                GRADE: ${{ steps.analysis.outputs.grade }}
+                COLOR: ${{ steps.analysis.outputs.color }}
+            run: |
                 # Create the JSON structure and store it as a multi-line output
                 JSON_DATA=`cat << EOF
                 {
@@ -157,11 +157,10 @@ jobs:
                 GH_TOKEN: ${{ secrets.GIST_SECRET_TOKEN }}
                 GIST_ID: "0f47fabbef81ed7bcc00e34da9d5d78a"
                 BADGE_FILE: ${{ github.repository_id }}-badge.json
+                JSON_PAYLOAD: ${{ steps.json_gen.outputs.json_payload }}
             run: |
                 # Retrieve the JSON content from the previous step output and write it to a local file
-                cat << 'EOF' > ${BADGE_FILE}
-                ${{ steps.json_gen.outputs.json_payload }}
-                EOF
+                printf '%s\n' "$JSON_PAYLOAD" > "${BADGE_FILE}"
                 
                 echo "--- Prepared badge ${BADGE_FILE} ---"
                 cat ${BADGE_FILE}

@@ -58,6 +58,17 @@ jobs:
                 upload-artifact: false
                 upload-release-assets: false
 
+          - name: Generate VEX document
+            uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
+            with:
+                repo-checkout: false
+                go-version-input: ${{ steps.gover.outputs.version }}
+                check-latest: true
+                # no caches for release builds, they could be poisoned by other workflow runs
+                cache: false
+                output-format: openvex
+                output-file: ${{ env.PROJECT_NAME }}-vex.openvex.json
+
           - name: Generate source archive
             shell: bash
             env:
@@ -68,8 +79,8 @@ jobs:
                 TAG=`echo "$TAG_NAME" | sed 's/\//-/g'`
                 git archive \
                     --format=tar.gz \
-                    --prefix="${{ env.PROJECT_NAME }}-src-${TAG}/" \
-                    --output="${{ env.PROJECT_NAME }}-src-${TAG}.tar.gz" \
+                    --prefix="${PROJECT_NAME}-src-${TAG}/" \
+                    --output="${PROJECT_NAME}-src-${TAG}.tar.gz" \
                     "$TAG_NAME"
 
           - name: Upload Release (via GitHub CLI)
@@ -80,9 +91,10 @@ jobs:
             run: |
                 set -euo pipefail
 
-                gh release upload "$TAG_NAME"    \
-                    ${PROJECT_NAME}-src-*.tar.gz \
-                    ${PROJECT_NAME}-sbom.spdx.json --clobber
+                gh release upload "$TAG_NAME"            \
+                    "${PROJECT_NAME}"-src-*.tar.gz       \
+                    "${PROJECT_NAME}-sbom.spdx.json"     \
+                    "${PROJECT_NAME}-vex.openvex.json" --clobber
 
     ChecksumReleaseAssets:
         needs: Build
