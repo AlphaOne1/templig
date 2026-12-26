@@ -7,7 +7,7 @@ on:
     release:
         types:
           - prereleased
-          - published
+          - released
 
 permissions: read-all
 
@@ -31,6 +31,18 @@ jobs:
             with:
                 fetch-depth: 0
                 ref: ${{ github.event.release.tag_name }}
+
+          - name: Determine Go Version
+            id: gover
+            uses: ./.github/actions/go-version
+
+          - name: Install Go
+            uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+            with:
+                go-version: ${{ steps.gover.outputs.version }}
+                # no caches for release builds, they could be poisoned by other workflow runs
+                check-latest: true
+                cache: false
 
           - name: Set Project Name
             shell: bash
@@ -67,8 +79,7 @@ jobs:
             shell: bash
             run: |
                 set -euo pipefail
-                
-                PROJECT_NAME=`go list -m | sed -r 's/(.*\/)*(.+)/\2/'`
+
                 gh release upload "$TAG_NAME"    \
                     ${PROJECT_NAME}-src-*.tar.gz \
                     ${PROJECT_NAME}-sbom.spdx.json --clobber
@@ -101,6 +112,8 @@ jobs:
                 cd release-assets
                 # gets all assets of the release
                 gh release download "$TAG_NAME" --clobber
+                # provenance of a previous run of this release (e.g. re-run) must not become a subject itself
+                rm -f -- *.intoto.jsonl
                 echo "Downloaded assets:"
                 ls -lah
 
@@ -109,7 +122,7 @@ jobs:
             run: |
                 set -euo pipefail
 
-                # Robustly hash all regular files in this directory, then base64 and write via tee.
+                # Robustly hash all regular files in this directory, then base64 and write
                 LC_ALL=C find . -maxdepth 1 -type f -printf '%P\0' \
                   | sort -z \
                   | xargs -0 sha256sum -- \
@@ -130,7 +143,6 @@ jobs:
         needs: ChecksumReleaseAssets
         uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0 #must have semver!
         with:
-            base64-subjects-as-file: |
-                ${{ needs.ChecksumReleaseAssets.outputs.hashBase64File }}
+            base64-subjects-as-file: "${{ needs.ChecksumReleaseAssets.outputs.hashBase64File }}"
             upload-assets: true
             upload-tag-name: "${{ github.event.release.tag_name }}"
