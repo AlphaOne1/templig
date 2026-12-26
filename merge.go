@@ -35,9 +35,16 @@ var (
 	// due to unequal anchor definitions.
 	ErrUnequalNameAnchors = errors.New("unequal named anchors not yet supported")
 
+	// ErrInvalidReplaceTag is an error returned when the replace tag (`!replace`) is used on a node
+	// other than a sequence or a mapping.
+	ErrInvalidReplaceTag = errors.New("replace tag is only valid on sequences and mappings")
+
 	// ErrInvalidMergeKey is an error returned when the value of a merge key (`<<`) cannot be merged.
 	ErrInvalidMergeKey = errors.New("invalid merge key")
 )
+
+// replaceTag marks sequences and mappings, that replace the nodes they overlay instead of being merged with them.
+const replaceTag = "!replace"
 
 // MergeYAMLNodes merges the given nodes, each one overlaying the previous ones.
 // Elements with the same name and of the same kind are merged recursively, sequences are
@@ -50,6 +57,9 @@ var (
 // with the precedence of the node they are defined in: later nodes take precedence over earlier
 // ones and, within a node, explicitly given keys over merged ones. The result does not
 // contain merge keys anymore.
+//
+// Sequences and mappings tagged with `!replace` replace the nodes they overlay, regardless of their kind,
+// instead of being merged with them. The tag is removed from the result. It is not valid on other nodes.
 func MergeYAMLNodes(nodes ...*yaml.Node) (*yaml.Node, error) {
 	if len(nodes) == 0 {
 		return nil, fmt.Errorf("no nodes given: %w", ErrNodeNil)
@@ -85,6 +95,7 @@ func MergeYAMLNodes(nodes ...*yaml.Node) (*yaml.Node, error) {
 			done:    make(map[*yaml.Node]*yaml.Node),
 			active:  make(map[*yaml.Node]bool),
 			targets: make(map[*yaml.Node]*yaml.Node),
+			replace: make(map[*yaml.Node]bool),
 		}
 
 		res, m, resErr := mergeExpanded(sources, &e)
@@ -115,7 +126,7 @@ func MergeYAMLNodes(nodes ...*yaml.Node) (*yaml.Node, error) {
 
 // mergeExpanded resolves the merge keys of all sources using the given expander and merges them.
 func mergeExpanded(sources []*yaml.Node, e *expander) (*yaml.Node, *merger, error) {
-	m := &merger{}
+	m := &merger{replace: e.replace}
 
 	var res *yaml.Node
 
@@ -152,6 +163,9 @@ type merger struct {
 
 	// redirected maps the nodes of the merge result to their copies with redirected aliases.
 	redirected map[*yaml.Node]*yaml.Node
+
+	// replace contains the input nodes, that replace the nodes they overlay instead of being merged with them.
+	replace map[*yaml.Node]bool
 }
 
 // finals maps the given merge targets to their nodes in the final merge result.
@@ -238,10 +252,10 @@ func (m *merger) merge(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
 	anchorB := nodeB.Anchor
 
 	// null replaces and is replaced by any kind of node, regardless of their anchors,
-	// so that null always can be used to clear a node
-	nullInvolved := isNullNode(resolvedA) || isNullNode(resolvedB)
+	// so that null always can be used to clear a node; the same holds for nodes tagged to replace
+	replacing := isNullNode(resolvedA) || isNullNode(resolvedB) || m.replace[resolvedB]
 
-	if !nullInvolved && len(nodeA.Anchor) > 0 && len(anchorB) > 0 && nodeA.Anchor != anchorB {
+	if !replacing && len(nodeA.Anchor) > 0 && len(anchorB) > 0 && nodeA.Anchor != anchorB {
 		return nil, fmt.Errorf("%w (source %v, merge %v)",
 			ErrUnequalNameAnchors,
 			nodeA.Anchor,
@@ -252,7 +266,7 @@ func (m *merger) merge(nodeA, nodeB *yaml.Node) (*yaml.Node, error) {
 	var resErr error
 
 	switch {
-	case nullInvolved:
+	case replacing:
 		res = copyResolved(nodeB)
 	case resolvedA.Kind != resolvedB.Kind:
 		return nil, ErrNodeKindMismatch
@@ -598,9 +612,13 @@ type expander struct {
 
 	// targets maps the mappings referred to by merge keys to their expanded versions.
 	targets map[*yaml.Node]*yaml.Node
+
+	// replace contains the expanded nodes, that were tagged to replace the nodes they overlay.
+	replace map[*yaml.Node]bool
 }
 
-// expand returns the node with all merge keys of it and its descendants resolved.
+// expand returns the node with all merge keys of it and its descendants resolved
+// and replace tags removed.
 func (e *expander) expand(node *yaml.Node) (*yaml.Node, error) {
 	if res, ok := e.done[node]; ok {
 		return res, nil
@@ -609,6 +627,12 @@ func (e *expander) expand(node *yaml.Node) (*yaml.Node, error) {
 	// only reachable through an alias to an ancestor, merging an ancestor is checked in expandMapping
 	if e.active[node] {
 		return node, nil
+	}
+
+	replacing := node.Tag == replaceTag
+
+	if replacing && node.Kind != yaml.SequenceNode && node.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("%w (line %v, column %v)", ErrInvalidReplaceTag, node.Line, node.Column)
 	}
 
 	e.active[node] = true
@@ -628,6 +652,16 @@ func (e *expander) expand(node *yaml.Node) (*yaml.Node, error) {
 
 	if resErr != nil {
 		return nil, resErr
+	}
+
+	if replacing {
+		if res == node {
+			tmp := *node
+			res = &tmp
+		}
+
+		res.Tag = ""
+		e.replace[res] = true
 	}
 
 	e.done[node] = res

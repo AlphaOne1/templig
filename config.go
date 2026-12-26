@@ -192,82 +192,57 @@ func (c *Config[T]) readSources() error {
 		return errors.Join(ErrNoConfigPaths, ErrNoConfigReaders)
 	}
 
-	var decodeErr error
-	var validateErr error
+	nodes := make([]*yaml.Node, 0, len(c.sources))
 
-	if len(c.sources) == 1 {
-		// to optimize the most common case of a single reader, we do not need to
-		// go over the yaml.Node structure first.
-		decodeErr = func() error {
-			r, err := c.sources[0].Reader()
+	for _, v := range c.sources {
+		node, err := func() (*yaml.Node, error) {
+			r, err := v.Reader()
 
 			if err != nil {
-				return err
+				return nil, err
 			}
 
 			defer func() { _ = r.Close() }()
 
-			return c.fromSingle(r)
+			return c.toNode(r)
 		}()
-	} else {
-		nodes := make([]*yaml.Node, 0, len(c.sources))
 
-		for _, v := range c.sources {
-			node, err := func() (*yaml.Node, error) {
-				r, err := v.Reader()
-
-				if err != nil {
-					return nil, err
-				}
-
-				defer func() { _ = r.Close() }()
-
-				return c.toNode(r)
-			}()
-
-			if err != nil {
-				return err
-			}
-
-			// an empty source contributes nothing to the merged configuration
-			if node != nil {
-				nodes = append(nodes, node)
-			}
+		if err != nil {
+			return err
 		}
 
-		if len(nodes) == 0 {
-			// all sources were empty, behave like reading a single empty source
-			return fmt.Errorf("could not parse configuration: %w", io.EOF)
+		// an empty source contributes nothing to the merged configuration
+		if node != nil {
+			nodes = append(nodes, node)
 		}
-
-		merged, mergeErr := MergeYAMLNodes(nodes...)
-
-		if mergeErr != nil {
-			return mergeErr
-		}
-
-		decodeErr = merged.Decode(&c.content)
 	}
 
-	if decodeErr == nil {
-		validateErr = c.Validate()
+	if len(nodes) == 0 {
+		// all sources were empty
+		return fmt.Errorf("could not parse configuration: %w", io.EOF)
 	}
 
-	if resultErr := errors.Join(decodeErr, validateErr); resultErr != nil {
-		return resultErr
+	// even a single source is processed, to resolve merge keys and check for invalid replace tags
+	merged, mergeErr := MergeYAMLNodes(nodes...)
+
+	if mergeErr != nil {
+		return mergeErr
 	}
 
-	return nil
+	if decodeErr := merged.Decode(&c.content); decodeErr != nil {
+		return fmt.Errorf("could not decode configuration: %w", decodeErr)
+	}
+
+	return c.Validate()
 }
 
-// fromSingle reads a configuration from the single given io.Reader and
-// runs - if necessary - the contained template functions.
-// It does not retain a node structure needed as a base for merges with other configurations.
-func (c *Config[T]) fromSingle(r io.Reader) error {
+// toNode reads the given io.Reader, runs the contained template functions and returns
+// the resulting node structure. Empty sources result in a nil node.
+func (c *Config[T]) toNode(r io.Reader) (*yaml.Node, error) {
 	fileContent, err := io.ReadAll(r)
 
 	if err != nil {
-		return fmt.Errorf("could not read from reader: %w", err)
+		return nil, fmt.Errorf("could not read from reader: %w", err)
 	}
 
 	var tmpl *template.Template
@@ -276,43 +251,26 @@ func (c *Config[T]) fromSingle(r io.Reader) error {
 		New("config").
 		Funcs(templigFunctions()).
 		Parse(string(fileContent)); err != nil {
-		return fmt.Errorf("could not parse template: %w", err)
+		return nil, fmt.Errorf("could not parse template: %w", err)
 	}
 
 	var b bytes.Buffer
 
 	if err = tmpl.Execute(&b, map[string]any{"Values": c.values}); err != nil {
-		return fmt.Errorf("could not execute template: %w", err)
+		return nil, fmt.Errorf("could not execute template: %w", err)
 	}
 
-	if decodeErr := yaml.NewDecoder(&b).Decode(&c.content); decodeErr != nil {
-		return fmt.Errorf("could not parse configuration: %w", decodeErr)
+	var node yaml.Node
+
+	if decodeErr := yaml.NewDecoder(&b).Decode(&node); decodeErr != nil {
+		if errors.Is(decodeErr, io.EOF) {
+			return nil, nil
+		}
+
+		return nil, fmt.Errorf("could not parse configuration: %w", decodeErr)
 	}
 
-	return nil
-}
-
-// toNode reads the given io.Reader, runs the contained template functions and returns
-// the resulting node structure. Empty sources result in a nil node.
-func (c *Config[T]) toNode(r io.Reader) (*yaml.Node, error) {
-	opts := make([]Option, 0, len(c.values)+1)
-	opts = append(opts, WithReader(r))
-
-	for k, v := range c.values {
-		opts = append(opts, WithValue(k, v))
-	}
-
-	nodeConfig, nodeErr := New[yaml.Node](opts...)
-
-	if errors.Is(nodeErr, io.EOF) {
-		return nil, nil
-	}
-
-	if nodeErr != nil {
-		return nil, nodeErr
-	}
-
-	return nodeConfig.Get(), nil
+	return &node, nil
 }
 
 // Validate checks if the configuration is valid if the content fulfills the Validator interface.

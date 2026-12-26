@@ -251,6 +251,20 @@ a: *r`,
 			wantErr: false,
 		},
 		{ // 24
+			name:    "replace tag is removed from the result",
+			a:       `a: [1]`,
+			b:       `a: !replace [2]`,
+			want:    `a: [2]`,
+			wantErr: false,
+		},
+		{ // 25
+			name:    "nested replace tags in replacement are removed",
+			a:       `a: {l: [0]}`,
+			b:       `a: !replace {l: !replace [1]}`,
+			want:    `a: {l: [1]}`,
+			wantErr: false,
+		},
+		{ // 26
 			name: "alias in overlay does not conflict with anchor of base",
 			a:    `a: &x 1`,
 			b: `
@@ -573,6 +587,81 @@ func TestOverlayDecoded(t *testing.T) {
 			name:    "invalid merge key in merged mapping",
 			sources: []string{"k: 0", "<<: {<<: 1}"},
 			wantErr: templig.ErrInvalidMergeKey,
+		},
+		{
+			name:    "replace sequence",
+			sources: []string{"l: [1, 2]\nk: [1]", "l: !replace [3]\nk: [2]"},
+			want:    "{l: [3], k: [1, 2]}",
+		},
+		{
+			name:    "replace mapping",
+			sources: []string{"m: {a: 1, b: 2}", "m: !replace {c: 3}"},
+			want:    "{m: {c: 3}}",
+		},
+		{
+			name:    "replace nested in merged mapping",
+			sources: []string{"s: {n: x, p: [1, 2]}", "s: {p: !replace [3]}"},
+			want:    "{s: {n: x, p: [3]}}",
+		},
+		{
+			name:    "replace changes the kind",
+			sources: []string{"a: [1]\nb: {x: 1}\nc: 1", "a: !replace {x: 1}\nb: !replace [1]\nc: !replace [1]"},
+			want:    "{a: {x: 1}, b: [1], c: [1]}",
+		},
+		{
+			name:    "replace in base has no effect",
+			sources: []string{"l: !replace [1]", "l: [2]"},
+			want:    "{l: [1, 2]}",
+		},
+		{
+			name:    "replace in single source has no effect",
+			sources: []string{"l: !replace [1]"},
+			want:    "{l: [1]}",
+		},
+		{
+			name:    "replace on new key",
+			sources: []string{"x: 0", "l: !replace [1]"},
+			want:    "{x: 0, l: [1]}",
+		},
+		{
+			name:    "aliases follow replaced node",
+			sources: []string{"a: &r [1]\nb: *r", "a: !replace [2]"},
+			want:    "{a: [2], b: [2]}",
+		},
+		{
+			name:    "alias to node tagged to replace",
+			sources: []string{"a: [1]\nc: [9]", "x: &n !replace [2]\nc: *n"},
+			want:    "{a: [1], c: [2], x: [2]}",
+		},
+		{
+			name:    "replace with other anchor",
+			sources: []string{"a: &x [1]", "a: &y !replace [2]"},
+			want:    "{a: [2]}",
+		},
+		{
+			name:    "merge key sees replaced mapping",
+			sources: []string{"d: &d {k: 1, m: 1}\ns: {<<: *d}", "d: !replace {k: 2}"},
+			want:    "{d: {k: 2}, s: {k: 2}}",
+		},
+		{
+			name:    "replace on scalar in overlay",
+			sources: []string{"n: 1", "n: !replace 5"},
+			wantErr: templig.ErrInvalidReplaceTag,
+		},
+		{
+			name:    "replace on scalar in base",
+			sources: []string{"n: !replace 5", "m: 1"},
+			wantErr: templig.ErrInvalidReplaceTag,
+		},
+		{
+			name:    "replace on scalar in single source",
+			sources: []string{"n: !replace 5"},
+			wantErr: templig.ErrInvalidReplaceTag,
+		},
+		{
+			name:    "replace on null",
+			sources: []string{"n: 1", "n: !replace ~"},
+			wantErr: templig.ErrInvalidReplaceTag,
 		},
 		{
 			name:    "invalid merge key value",
