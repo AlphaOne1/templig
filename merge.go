@@ -121,25 +121,26 @@ func MergeYAMLNodes(nodes ...*yaml.Node) (*yaml.Node, error) {
 }
 
 // mergeExpanded resolves the merge keys of all sources using the given expander and merges them.
+// There must be at least one source.
 func mergeExpanded(sources []*yaml.Node, exp *expander) (*yaml.Node, *merger, error) {
 	mrg := &merger{replace: exp.replace}
 
-	var res *yaml.Node
+	first, firstErr := exp.expand(sources[0])
 
-	for i, source := range sources {
+	if firstErr != nil {
+		return nil, nil, firstErr
+	}
+
+	// the result must not be one of the inputs
+	tmp := *first
+	res := &tmp
+	mrg.record(first, res)
+
+	for _, source := range sources[1:] {
 		expanded, expandErr := exp.expand(source)
 
 		if expandErr != nil {
 			return nil, nil, expandErr
-		}
-
-		if i == 0 {
-			// the result must not be one of the inputs
-			tmp := *expanded
-			res = &tmp
-			mrg.record(expanded, res)
-
-			continue
 		}
 
 		var mergeErr error
