@@ -31,7 +31,7 @@ Release 0.11.0
   tags are handled the same way
 - decoding errors of the merged configuration are reported as
   `could not decode configuration`
-- update dependencies
+- dependency updates
 
 Release 0.10.3
 ==============
@@ -44,7 +44,7 @@ Release 0.10.3
   are the same key, `1` and `"1"` are not; aliases used as keys are resolved
 - aliases are resolved before checking for kind mismatches when merging, aliases
   without target are reported as error instead of causing a panic
-- update dependencies
+- dependency updates
 
 Release 0.10.2
 ==============
@@ -58,13 +58,13 @@ Release 0.10.2
   `Close`
 - `read` template function reports errors other than non-existing files
 - updated documentation
-- update dependencies
+- dependency updates
 
 Release 0.10.1
 ==============
 
 - updated the minimum Go version to 1.26
-- update dependencies
+- dependency updates
 
 Release 0.10.0
 ==============
@@ -72,13 +72,13 @@ Release 0.10.0
 - added functional options for construction
 - added `WithValue` option that generates values accessible
   via `.Values.valName` inside of configuration templates
-- update dependencies
+- dependency updates
 
 Release 0.9.4
 =============
 
 - added `token` to secret detection
-- update dependencies
+- dependency updates
 
 Release 0.9.3
 =============
@@ -204,7 +204,7 @@ Release 0.4.0
 Release 0.3.0
 =============
 
-- update dependencies
+- dependency updates
 - added node-based YAML merge function `MergeYAMLNodes` to prevent
   deserialization inaccuracies
 - added `FromFiles` to facilitate reading from multiple input files
