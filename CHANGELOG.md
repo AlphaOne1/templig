@@ -27,6 +27,7 @@ Release 0.11.0
   regardless of their kind, instead of being merged with them; the tag is
   removed from the result, on other nodes it is reported as
   `ErrInvalidReplaceTag`
+- added an example for overlays with merge keys and the `!replace` tag
 - single sources are processed like multiple ones, so merge keys and replace
   tags are handled the same way
 - decoding errors of the merged configuration are reported as

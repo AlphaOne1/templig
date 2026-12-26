@@ -320,6 +320,7 @@ database: !replace
 ```
 
 This results in `servers` containing only `prod1.example.com` and `database` containing only `url`.
+The complete example can be found [here](examples/overlayAdvanced).
 
 The same rules apply to [MergeYAMLNodes](https://pkg.go.dev/github.com/AlphaOne1/templig#MergeYAMLNodes), which merges
 an arbitrary number of `yaml.Node` structures.
