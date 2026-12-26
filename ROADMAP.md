@@ -17,9 +17,6 @@ Upcoming
   arrays or objects. However, replacing the content of an array could be desirable
   and could be implemented using a custom YAML annotation, e.g., `!replace`.
 
-  This would also allow for replacing an existing base object with `null`, as this
-  is currently not possible due to a type mismatch.
-
 * __In Design: REST Calls__
 
   REST calls are a common way to fetch dynamic configuration in cloud-native

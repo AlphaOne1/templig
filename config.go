@@ -59,7 +59,6 @@ func (s source) Reader() (io.ReadCloser, error) {
 
 // Config is the generic structure holding the configuration information for the specified type.
 type Config[T any] struct {
-	node     *yaml.Node
 	content  T
 	secretRE *regexp.Regexp
 	sources  []source
@@ -211,31 +210,43 @@ func (c *Config[T]) readSources() error {
 			return c.fromSingle(r)
 		}()
 	} else {
+		nodes := make([]*yaml.Node, 0, len(c.sources))
+
 		for _, v := range c.sources {
-			if err := func() error {
+			node, err := func() (*yaml.Node, error) {
 				r, err := v.Reader()
 
 				if err != nil {
-					return err
+					return nil, err
 				}
 
 				defer func() { _ = r.Close() }()
 
-				return c.overlay(r)
-			}(); err != nil {
+				return c.toNode(r)
+			}()
+
+			if err != nil {
 				return err
+			}
+
+			// an empty source contributes nothing to the merged configuration
+			if node != nil {
+				nodes = append(nodes, node)
 			}
 		}
 
-		if c.node == nil {
+		if len(nodes) == 0 {
 			// all sources were empty, behave like reading a single empty source
 			return fmt.Errorf("could not parse configuration: %w", io.EOF)
 		}
 
-		decodeErr = c.node.Decode(&c.content)
+		merged, mergeErr := MergeYAMLNodes(nodes...)
 
-		// cleanup
-		c.node = nil
+		if mergeErr != nil {
+			return mergeErr
+		}
+
+		decodeErr = merged.Decode(&c.content)
 	}
 
 	if decodeErr == nil {
@@ -281,9 +292,9 @@ func (c *Config[T]) fromSingle(r io.Reader) error {
 	return nil
 }
 
-// overlay is called repeatedly and overlays the current intermediate configuration
-// with the content of the given io.Reader.
-func (c *Config[T]) overlay(r io.Reader) error {
+// toNode reads the given io.Reader, runs the contained template functions and returns
+// the resulting node structure. Empty sources result in a nil node.
+func (c *Config[T]) toNode(r io.Reader) (*yaml.Node, error) {
 	opts := make([]Option, 0, len(c.values)+1)
 	opts = append(opts, WithReader(r))
 
@@ -291,30 +302,17 @@ func (c *Config[T]) overlay(r io.Reader) error {
 		opts = append(opts, WithValue(k, v))
 	}
 
-	additionalConfig, aErr := New[yaml.Node](opts...)
+	nodeConfig, nodeErr := New[yaml.Node](opts...)
 
-	if errors.Is(aErr, io.EOF) {
-		// an empty source contributes nothing to the merged configuration
-		return nil
+	if errors.Is(nodeErr, io.EOF) {
+		return nil, nil
 	}
 
-	if aErr != nil {
-		return aErr
+	if nodeErr != nil {
+		return nil, nodeErr
 	}
 
-	if c.node == nil {
-		c.node = additionalConfig.Get()
-	} else {
-		merged, mergeErr := MergeYAMLNodes(c.node, additionalConfig.Get())
-
-		if mergeErr != nil {
-			return mergeErr
-		}
-
-		c.node = merged
-	}
-
-	return nil
+	return nodeConfig.Get(), nil
 }
 
 // Validate checks if the configuration is valid if the content fulfills the Validator interface.
