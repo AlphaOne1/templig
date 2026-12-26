@@ -268,6 +268,8 @@ Overlays are merged following these rules:
 * Mappings are merged recursively, values of later sources replace those of earlier ones. Keys are compared by type
   and value, e.g., `1` and `0x1` are the same key, `1` and `"1"` are not.
 * Sequences are concatenated.
+* Sequences and mappings tagged with `!replace` replace the nodes they overlay, regardless of their kind, instead of
+  being merged with them. The tag is valid on sequences and mappings only, it has no effect in the first source.
 * `null` replaces and is replaced by values of any kind. An overlay can thus clear a value by setting it to `null`;
   the key itself is kept.
 * Empty sources are skipped.
@@ -296,6 +298,28 @@ defaults:
 ```
 
 Here, `service.timeout` is `30`, as the merge key of `service` refers to the merged `defaults`.
+
+The `!replace` tag replaces sequences or mappings instead of merging them:
+
+```yaml
+# my_config.yaml
+servers:
+  - dev1.example.com
+  - dev2.example.com
+database:
+  host: localhost
+  port: 5432
+```
+
+```yaml
+# my_prod_overlay.yaml
+servers: !replace
+  - prod1.example.com
+database: !replace
+  url: postgres://db.prod/app
+```
+
+This results in `servers` containing only `prod1.example.com` and `database` containing only `url`.
 
 The same rules apply to [MergeYAMLNodes](https://pkg.go.dev/github.com/AlphaOne1/templig#MergeYAMLNodes), which merges
 an arbitrary number of `yaml.Node` structures.

@@ -573,6 +573,27 @@ func TestBrokenReader(t *testing.T) {
 	}
 }
 
+func TestReadInvalidYAML(t *testing.T) {
+	t.Parallel()
+
+	sources := [][]string{
+		{"a: [1"},
+		{"a: 1", "a: [1"},
+	}
+
+	for _, s := range sources {
+		readers := make([]io.Reader, len(s))
+
+		for i := range s {
+			readers[i] = strings.NewReader(s[i])
+		}
+
+		if _, err := templig.From[map[string]any](readers...); err == nil {
+			t.Errorf("expected an error reading invalid YAML from %v", s)
+		}
+	}
+}
+
 func TestReadOverlayConfigBrokenReader(t *testing.T) {
 	t.Parallel()
 

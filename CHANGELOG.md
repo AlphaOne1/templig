@@ -22,6 +22,14 @@ Release 0.11.0
   `null` replaces and is replaced by nodes regardless of their anchors
 - all mapping keys equal to an overlay key are overwritten, e.g. both `1` and
   `0x1`, instead of only the first one
+- sequences and mappings tagged with `!replace` replace the nodes they overlay,
+  regardless of their kind, instead of being merged with them; the tag is
+  removed from the result, on other nodes it is reported as
+  `ErrInvalidReplaceTag`
+- single sources are processed like multiple ones, so merge keys and replace
+  tags are handled the same way
+- decoding errors of the merged configuration are reported as
+  `could not decode configuration`
 - update dependencies
 
 Release 0.10.3

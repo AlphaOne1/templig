@@ -11,12 +11,6 @@ could be improved upon:
 Upcoming
 --------
 
-* __Soon: Overlay Replacement on Arrays__
-
-  Arrays are currently merged, following the same argument as merging associative
-  arrays or objects. However, replacing the content of an array could be desirable
-  and could be implemented using a custom YAML annotation, e.g., `!replace`.
-
 * __In Design: REST Calls__
 
   REST calls are a common way to fetch dynamic configuration in cloud-native
