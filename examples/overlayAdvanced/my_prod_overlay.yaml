@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 The templig contributors.
+# SPDX-License-Identifier: MPL-2.0
+
+# the merge key of service refers to the merged defaults, so service sees this change too
+defaults:
+  timeout: 30
+
+# !replace replaces the sequence and the mapping instead of merging them
+servers: !replace
+  - prod1.example.com
+database: !replace
+  url: postgres://db.prod/app
