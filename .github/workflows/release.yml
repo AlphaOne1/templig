@@ -69,6 +69,16 @@ jobs:
                 output-format: openvex
                 output-file: ${{ env.PROJECT_NAME }}-vex.openvex.json
 
+          - name: Set VEX author
+            shell: bash
+            run: |
+                set -euo pipefail
+
+                # govulncheck offers no option to set the author of the VEX document
+                VEX_FILE="${PROJECT_NAME}-vex.openvex.json"
+                jq --arg author "The ${PROJECT_NAME} contributors" '.author = $author' "$VEX_FILE" > "$VEX_FILE.tmp"
+                mv -- "$VEX_FILE.tmp" "$VEX_FILE"
+
           - name: Generate source archive
             shell: bash
             env:
@@ -134,18 +144,19 @@ jobs:
             run: |
                 set -euo pipefail
 
-                # Robustly hash all regular files in this directory, then base64 and write
+                # Robustly hash all regular files in this directory, then base64 and write;
+                # the result is written outside of this directory, so it does not hash itself
                 LC_ALL=C find . -maxdepth 1 -type f -printf '%P\0' \
                   | sort -z \
                   | xargs -0 sha256sum -- \
                   | base64 -w0 \
-                  > check.sha256
+                  > ../check.sha256
 
           - name: Upload Checksums
             id: hashes
             uses: slsa-framework/slsa-github-generator/actions/generator/generic/create-base64-subjects-from-file@f7dd8c54c2067bafc12ca7a55595d5ee9b75204a # 2.1.0
             with:
-                path: release-assets/check.sha256
+                path: check.sha256
 
     AssetProvenance:
         permissions:
